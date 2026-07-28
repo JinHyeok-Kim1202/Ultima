@@ -1,0 +1,11 @@
+services:
+  screen-color-alert:
+    build: .
+    container_name: screen-color-discord-alert
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data

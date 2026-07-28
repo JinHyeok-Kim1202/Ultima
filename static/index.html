@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>화면 색상 Discord 알림</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <main class="page-shell">
+      <header class="hero">
+        <div>
+          <p class="eyebrow">SCREEN COLOR MONITOR</p>
+          <h1>화면 색상 Discord 알림</h1>
+          <p class="hero-copy">
+            선택한 화면 영역을 5초마다 검사합니다. 숫자가 노란색으로 바뀌면
+            Discord DM을 보내고, 10분 쿨다운과 흰색 원복 조건을 적용합니다.
+          </p>
+        </div>
+        <div id="serviceBadge" class="badge badge-neutral">서버 확인 중</div>
+      </header>
+
+      <section class="panel guide-panel">
+        <div>
+          <p class="section-kicker">영역 선택 기준</p>
+          <h2>하늘색 카드 전체를 선택하세요</h2>
+          <p>
+            가방 아이콘과 숫자가 모두 포함되도록 하늘색 영역 전체를 드래그합니다.
+            서버는 카드 내부의 숫자 위치만 따로 검사하므로, 항상 흰색인 가방
+            아이콘은 흰색 원복 판정에 사용되지 않습니다.
+          </p>
+        </div>
+        <figure class="reference-card">
+          <img
+            src="/static/reference-white.png"
+            alt="하늘색 카드 전체 선택 예시"
+          />
+          <figcaption>선택 예시: 하늘색 카드 전체</figcaption>
+        </figure>
+      </section>
+
+      <section class="panel">
+        <div class="section-heading">
+          <div>
+            <p class="section-kicker">1단계</p>
+            <h2>Discord 알림 연결</h2>
+          </div>
+          <div id="discordState" class="badge badge-neutral">연결 안 됨</div>
+        </div>
+
+        <div class="form-row">
+          <label class="field grow">
+            <span>Discord 사용자 ID</span>
+            <input
+              id="discordUserId"
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
+              placeholder="예: 123456789012345678"
+              maxlength="20"
+            />
+          </label>
+          <button id="verifyDiscordButton" class="button button-primary">
+            테스트 DM 보내기
+          </button>
+        </div>
+        <p class="help-text">
+          Discord 개발자 모드에서 본인의 사용자 ID를 복사해 입력하세요. 봇과
+          공통 서버가 없거나 DM이 차단된 경우 테스트 전송이 실패할 수 있습니다.
+        </p>
+      </section>
+
+      <section class="panel">
+        <div class="section-heading">
+          <div>
+            <p class="section-kicker">2단계</p>
+            <h2>화면 공유와 감시 영역 선택</h2>
+          </div>
+          <div id="shareState" class="badge badge-neutral">공유 안 함</div>
+        </div>
+
+        <div class="button-row">
+          <button id="startShareButton" class="button button-primary">
+            화면 공유 시작
+          </button>
+          <button id="stopShareButton" class="button" disabled>
+            화면 공유 중지
+          </button>
+          <button id="clearSelectionButton" class="button" disabled>
+            영역 다시 선택
+          </button>
+        </div>
+
+        <div id="previewEmpty" class="preview-empty">
+          화면 공유를 시작한 뒤, 하늘색 카드 전체를 마우스로 드래그하세요.
+        </div>
+
+        <div id="previewWrap" class="preview-wrap hidden">
+          <video id="screenVideo" autoplay muted playsinline></video>
+          <canvas id="selectionCanvas"></canvas>
+        </div>
+
+        <div class="selection-summary">
+          <span>선택 영역</span>
+          <strong id="selectionText">선택되지 않음</strong>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-heading">
+          <div>
+            <p class="section-kicker">3단계</p>
+            <h2>감시 실행</h2>
+          </div>
+          <div id="monitorState" class="badge badge-neutral">대기 중</div>
+        </div>
+
+        <div class="button-row">
+          <button id="startMonitorButton" class="button button-alert" disabled>
+            감시 적용
+          </button>
+          <button id="stopMonitorButton" class="button" disabled>
+            감시 중지
+          </button>
+        </div>
+
+        <div class="status-grid">
+          <article class="status-card">
+            <span>현재 판정</span>
+            <strong id="colorState">-</strong>
+          </article>
+          <article class="status-card">
+            <span>다음 검사</span>
+            <strong id="nextCheck">-</strong>
+          </article>
+          <article class="status-card">
+            <span>재알림 상태</span>
+            <strong id="rearmState">-</strong>
+          </article>
+          <article class="status-card">
+            <span>쿨다운</span>
+            <strong id="cooldownState">-</strong>
+          </article>
+        </div>
+
+        <div class="metrics">
+          <span>노란색 비율 <b id="yellowRatio">-</b></span>
+          <span>흰색 비율 <b id="whiteRatio">-</b></span>
+          <span>카드 인식 <b id="cardFound">-</b></span>
+        </div>
+
+        <div class="log-box">
+          <div class="log-header">
+            <strong>동작 로그</strong>
+            <button id="clearLogButton" class="text-button">지우기</button>
+          </div>
+          <ol id="eventLog"></ol>
+        </div>
+      </section>
+    </main>
+
+    <script src="/static/app.js" defer></script>
+  </body>
+</html>
