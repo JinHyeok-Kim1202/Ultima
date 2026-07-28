@@ -90,9 +90,11 @@ class SessionStore:
     async def initialize(self) -> None:
         if not self.configured:
             raise StoreError(
-                "Vercel 환경변수에 UPSTASH_REDIS_REST_URL과 "
-                "UPSTASH_REDIS_REST_TOKEN을 등록하세요."
+                "Redis REST 환경변수를 찾을 수 없습니다. "
+                "UPSTASH_REDIS_REST_URL/UPSTASH_REDIS_REST_TOKEN 또는 "
+                "KV_REST_API_URL/KV_REST_API_TOKEN을 등록하세요."
             )
+
         pong = await self._command("PING")
         if pong != "PONG":
             raise StoreError(f"Redis PING 응답이 올바르지 않습니다: {pong!r}")

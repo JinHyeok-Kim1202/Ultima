@@ -26,14 +26,22 @@ def _get_float(name: str, default: float) -> float:
     value = os.getenv(name)
     return float(value) if value is not None else default
 
+def get_env_value(*names: str) -> str:
+    for name in names:
+        value = os.getenv(name)
+
+        if value and value.strip():
+            return value.strip()
+
+    return ""
 
 @dataclass(frozen=True)
 class Settings:
     app_name: str = os.getenv("APP_NAME", "Screen Color Discord Alert")
     host: str = os.getenv("HOST", "0.0.0.0")
     port: int = _get_int("PORT", 8000)
-    upstash_redis_rest_url: str = os.getenv("UPSTASH_REDIS_REST_URL", "")
-    upstash_redis_rest_token: str = os.getenv("UPSTASH_REDIS_REST_TOKEN", "")
+    upstash_redis_rest_url: str = get_env_value("UPSTASH_REDIS_REST_URL", "KV_REST_API_URL")
+    upstash_redis_rest_token: str = get_env_value("UPSTASH_REDIS_REST_TOKEN", "KV_REST_API_TOKEN")
     session_ttl_seconds: int = _get_int("SESSION_TTL_SECONDS", 7 * 24 * 60 * 60)
     redis_lock_ttl_seconds: int = _get_int("REDIS_LOCK_TTL_SECONDS", 15)
 
