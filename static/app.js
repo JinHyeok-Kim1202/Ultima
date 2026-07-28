@@ -38,6 +38,7 @@ const state = {
   requestInProgress: false,
   monitorTimer: null,
   countdownTimer: null,
+  settingsRefreshTimer: null,
   captureIntervalMs: 5000,
   burstFrameCount: 5,
   burstFrameGapMs: 200,
@@ -72,59 +73,76 @@ async function readError(response) {
 }
 
 function updateButtons() {
-  const hasShare = Boolean(
-    state.stream &&
-    state.stream.active &&
-    state.stream.getVideoTracks().some((track) => track.readyState === "live")
-  );
-  const hasSelection = Boolean(
-    state.selection &&
-    state.selection.width >= 10 &&
-    state.selection.height >= 10
-  );
-  const verified = Boolean(
-    typeof state.sessionId === "string" &&
-    state.sessionId.trim().length > 0
-  );
+  const hasShare = Boolean(state.stream);
+  const hasSelection = Boolean(state.selection);
+  const verified = Boolean(state.sessionId);
 
   elements.startShareButton.disabled = hasShare;
   elements.stopShareButton.disabled = !hasShare;
   elements.clearSelectionButton.disabled = !hasShare || !hasSelection || state.monitoring;
-
-  const monitorDisabled = !hasShare || !hasSelection || !verified || state.monitoring;
-  elements.startMonitorButton.disabled = monitorDisabled;
-
-  const reasons = [];
-  if (!verified) reasons.push("Discord 테스트 DM 확인 필요");
-  if (!hasShare) reasons.push("화면 공유 필요");
-  if (!hasSelection) reasons.push("감시 영역 선택 필요");
-  if (state.monitoring) reasons.push("이미 감시 중");
-
-  elements.startMonitorButton.title = monitorDisabled
-    ? reasons.join(" / ")
-    : "감시를 시작합니다.";
-
+  elements.startMonitorButton.disabled =
+    !hasShare || !hasSelection || !verified || state.monitoring;
   elements.stopMonitorButton.disabled = !state.monitoring;
   elements.verifyDiscordButton.disabled = state.monitoring;
   elements.discordUserId.disabled = state.monitoring;
 }
 
-async function loadHealth() {
+function resetMonitorTimer() {
+  if (!state.monitoring) {
+    return;
+  }
+
+  if (state.monitorTimer !== null) {
+    window.clearInterval(state.monitorTimer);
+  }
+
+  state.nextCheckAt = Date.now() + state.captureIntervalMs;
+  state.monitorTimer = window.setInterval(() => {
+    void captureAndInspect();
+  }, state.captureIntervalMs);
+}
+
+async function loadHealth({ applyIntervalChange = false, silent = false } = {}) {
   try {
-    const response = await fetch("/api/health");
+    const response = await fetch("/api/health", {
+      cache: "no-store",
+    });
+
     if (!response.ok) {
       throw new Error(await readError(response));
     }
 
     const data = await response.json();
-    state.captureIntervalMs = data.capture_interval_seconds * 1000;
-    state.burstFrameCount = data.burst_frame_count ?? 5;
-    state.burstFrameGapMs = data.burst_frame_gap_ms ?? 200;
+    const previousIntervalMs = state.captureIntervalMs;
+    const nextIntervalMs = Number(data.capture_interval_seconds) * 1000;
+
+    if (Number.isFinite(nextIntervalMs) && nextIntervalMs > 0) {
+      state.captureIntervalMs = nextIntervalMs;
+    }
+
+    state.burstFrameCount = data.burst_frame_count ?? state.burstFrameCount;
+    state.burstFrameGapMs = data.burst_frame_gap_ms ?? state.burstFrameGapMs;
+
+    const intervalChanged = previousIntervalMs !== state.captureIntervalMs;
+
+    if (applyIntervalChange && intervalChanged && state.monitoring) {
+      resetMonitorTimer();
+      log(
+        `서버 설정 변경을 적용했습니다. 감시 주기: ` +
+        `${previousIntervalMs / 1000}초 → ${state.captureIntervalMs / 1000}초`,
+      );
+    } else if (applyIntervalChange && intervalChanged && !silent) {
+      log(`서버 설정을 갱신했습니다. 감시 주기: ${state.captureIntervalMs / 1000}초`);
+    }
+
     const dryRunText = data.discord_dry_run ? " · Discord DRY RUN" : "";
     setBadge(elements.serviceBadge, `서버 정상${dryRunText}`, "success");
   } catch (error) {
     setBadge(elements.serviceBadge, "서버 연결 실패", "danger");
-    log(`서버 상태 확인 실패: ${error.message}`);
+
+    if (!silent) {
+      log(`서버 상태 확인 실패: ${error.message}`);
+    }
   }
 }
 
@@ -152,26 +170,13 @@ async function verifyDiscord() {
     }
 
     const data = await response.json();
-    const receivedSessionId = String(data.session_id ?? data.sessionId ?? "").trim();
-    const receivedDiscordId = String(data.discord_user_id ?? discordUserId).trim();
-
-    if (!receivedSessionId) {
-      throw new Error("서버 응답에 session_id가 없습니다.");
-    }
-
-    state.sessionId = receivedSessionId;
-    state.verifiedDiscordId = receivedDiscordId;
-
-    sessionStorage.setItem("screenAlertSessionId", state.sessionId);
-    sessionStorage.setItem("screenAlertDiscordUserId", state.verifiedDiscordId);
-
+    state.sessionId = data.session_id;
+    state.verifiedDiscordId = data.discord_user_id;
     setBadge(elements.discordState, data.dry_run ? "DRY RUN 확인" : "DM 확인 완료", "success");
-    log(data.message || "Discord 테스트 DM 전송 및 연결 확인이 완료되었습니다.");
+    log(data.message);
   } catch (error) {
     state.sessionId = null;
     state.verifiedDiscordId = null;
-    sessionStorage.removeItem("screenAlertSessionId");
-    sessionStorage.removeItem("screenAlertDiscordUserId");
     setBadge(elements.discordState, "연결 실패", "danger");
     log(`Discord 연결 실패: ${error.message}`);
   } finally {
@@ -528,9 +533,7 @@ function startMonitoring() {
   updateButtons();
 
   void captureAndInspect();
-  state.monitorTimer = window.setInterval(() => {
-    void captureAndInspect();
-  }, state.captureIntervalMs);
+  resetMonitorTimer();
 
   state.countdownTimer = window.setInterval(updateTimers, 100);
 }
@@ -572,12 +575,10 @@ elements.discordUserId.addEventListener("input", () => {
 
   if (
     state.verifiedDiscordId &&
-    elements.discordUserId.value.trim() !== String(state.verifiedDiscordId).trim()
+    elements.discordUserId.value !== state.verifiedDiscordId
   ) {
     state.sessionId = null;
     state.verifiedDiscordId = null;
-    sessionStorage.removeItem("screenAlertSessionId");
-    sessionStorage.removeItem("screenAlertDiscordUserId");
     setBadge(elements.discordState, "다시 확인 필요", "warning");
     updateButtons();
   }
@@ -631,19 +632,18 @@ elements.canvas.addEventListener("pointercancel", () => {
 
 window.addEventListener("beforeunload", () => {
   state.stream?.getTracks().forEach((track) => track.stop());
+
+  if (state.settingsRefreshTimer !== null) {
+    window.clearInterval(state.settingsRefreshTimer);
+  }
 });
-
-const savedSessionId = sessionStorage.getItem("screenAlertSessionId");
-const savedDiscordUserId = sessionStorage.getItem("screenAlertDiscordUserId");
-
-if (savedSessionId && savedDiscordUserId) {
-  state.sessionId = savedSessionId;
-  state.verifiedDiscordId = savedDiscordUserId;
-  elements.discordUserId.value = savedDiscordUserId;
-  setBadge(elements.discordState, "DM 확인 완료", "success");
-}
-
-window.screenAlertDebug = state;
 
 updateButtons();
 void loadHealth();
+
+state.settingsRefreshTimer = window.setInterval(() => {
+  void loadHealth({
+    applyIntervalChange: true,
+    silent: true,
+  });
+}, 60 * 60 * 1000);
