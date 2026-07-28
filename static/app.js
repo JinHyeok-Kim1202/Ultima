@@ -104,8 +104,11 @@ function resetMonitorTimer() {
 
 async function loadHealth({ applyIntervalChange = false, silent = false } = {}) {
   try {
-    const response = await fetch("/api/health", {
+    const response = await fetch(`/api/health?t=${Date.now()}`, {
       cache: "no-store",
+      headers: {
+        "Cache-Control": "no-cache",
+      },
     });
 
     if (!response.ok) {
@@ -114,12 +117,14 @@ async function loadHealth({ applyIntervalChange = false, silent = false } = {}) 
 
     const data = await response.json();
     const previousIntervalMs = state.captureIntervalMs;
-    const nextIntervalMs = Number(data.capture_interval_seconds) * 1000;
+    const seconds = Number(data.capture_interval_seconds);
+    const nextIntervalMs = seconds * 1000;
 
-    if (Number.isFinite(nextIntervalMs) && nextIntervalMs > 0) {
-      state.captureIntervalMs = nextIntervalMs;
+    if (!Number.isFinite(nextIntervalMs) || nextIntervalMs <= 0) {
+      throw new Error(`capture_interval_seconds 값이 올바르지 않습니다: ${data.capture_interval_seconds}`);
     }
 
+    state.captureIntervalMs = nextIntervalMs;
     state.burstFrameCount = data.burst_frame_count ?? state.burstFrameCount;
     state.burstFrameGapMs = data.burst_frame_gap_ms ?? state.burstFrameGapMs;
 
@@ -128,18 +133,21 @@ async function loadHealth({ applyIntervalChange = false, silent = false } = {}) 
     if (applyIntervalChange && intervalChanged && state.monitoring) {
       resetMonitorTimer();
       log(
-        `서버 설정 변경을 적용했습니다. 감시 주기: ` +
+        `서버 설정 변경 적용: 감시 주기 ` +
         `${previousIntervalMs / 1000}초 → ${state.captureIntervalMs / 1000}초`,
       );
-    } else if (applyIntervalChange && intervalChanged && !silent) {
-      log(`서버 설정을 갱신했습니다. 감시 주기: ${state.captureIntervalMs / 1000}초`);
+    } else if (!silent) {
+      log(`서버 설정 확인: 감시 주기 ${state.captureIntervalMs / 1000}초`);
     }
 
     const dryRunText = data.discord_dry_run ? " · Discord DRY RUN" : "";
-    setBadge(elements.serviceBadge, `서버 정상${dryRunText}`, "success");
+    setBadge(
+      elements.serviceBadge,
+      `서버 정상 · ${state.captureIntervalMs / 1000}초 주기${dryRunText}`,
+      "success",
+    );
   } catch (error) {
     setBadge(elements.serviceBadge, "서버 연결 실패", "danger");
-
     if (!silent) {
       log(`서버 상태 확인 실패: ${error.message}`);
     }
@@ -637,6 +645,9 @@ window.addEventListener("beforeunload", () => {
     window.clearInterval(state.settingsRefreshTimer);
   }
 });
+
+// 콘솔에서 screenAlertDebug.captureIntervalMs 등으로 현재 상태를 확인할 수 있다.
+window.screenAlertDebug = state;
 
 updateButtons();
 void loadHealth();
